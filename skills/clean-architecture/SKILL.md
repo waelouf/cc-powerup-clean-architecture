@@ -1,8 +1,6 @@
 ---
-skill: clean-architecture
-description: Complete toolkit for building .NET Clean Architecture applications with FastEndpoints, Repository pattern, and Domain-Driven Design
-version: 1.0.0
-author: Wael Mansour
+name: clean-architecture
+description: Builds, scaffolds, migrates and audits .NET / ASP.NET Core solutions using Clean Architecture and Domain-Driven Design (eShopOnWeb style) with EF Core, the Repository and Specification patterns, Ardalis libraries, and FastEndpoints, Minimal APIs or Controllers. Use this whenever the user is creating a new layered .NET solution, adding an entity or CRUD feature across ApplicationCore/Infrastructure/API projects, refactoring a monolith or "fat controllers" into layers, reviewing a .NET project for dependency or layering violations, or asking how to write aggregates, value objects, specifications, repositories, domain events or tests in C#, even if they never say "Clean Architecture".
 ---
 
 # .NET Clean Architecture Skill
@@ -46,25 +44,23 @@ Browse and copy proven Clean Architecture patterns: Repository, Specification, D
 Clean Architecture is an architectural pattern that separates concerns into distinct layers with clear dependency rules:
 
 ```
-┌─────────────────────────────────────────┐
-│         Presentation (API/Web)          │  ← User Interface
-│  Controllers/Endpoints, Pages, ViewModels│
-└────────────┬────────────────────────────┘
-             │ depends on ↓
-┌────────────▼────────────────────────────┐
-│        Application Core (Domain)         │  ← Business Logic
-│  Entities, Interfaces, Services,        │
-│  Specifications, Domain Events           │
-└────────────┬────────────────────────────┘
-             │ depends on ↓
-┌────────────▼────────────────────────────┐
-│         Infrastructure (Data)            │  ← External Concerns
-│  DbContext, Repositories, Identity,     │
-│  Email, File System, External APIs      │
-└──────────────────────────────────────────┘
+┌───────────────────────────────────────────┐   ┌───────────────────────────────────────────┐
+│          Presentation (API/Web)           │   │           Infrastructure (Data)           │
+│ Endpoints/Controllers, Pages, DTOs        │   │ DbContext, EfRepository, Identity,        │
+│ (also the composition root: wires DI)     │   │ Email, File System, External APIs         │
+└─────────────────────┬─────────────────────┘   └─────────────────────┬─────────────────────┘
+                      │ depends on                                    │ depends on (implements
+                      │                                               │ Core's interfaces)
+                      ▼                                               ▼
+              ┌───────────────────────────────────────────────────────────────┐
+              │                   Application Core (Domain)                   │
+              │  Entities, Aggregates, Value Objects, Interfaces (IRepository,│
+              │  IEmailSender...), Services, Specifications, Domain Events    │
+              │                  depends on NOTHING in the solution           │
+              └───────────────────────────────────────────────────────────────┘
 ```
 
-**Key Principle:** Dependencies point INWARD. The Application Core has NO dependencies on external layers.
+**Key Principle:** Dependencies point INWARD. The Application Core has NO dependencies on external layers. Core *declares* the interfaces it needs (e.g. `IRepository<T>`, `IEmailSender`) and Infrastructure *implements* them; this inversion is what keeps business logic testable without a database. The API project references Infrastructure only so it can register implementations in DI — endpoints themselves should talk to Core interfaces, never to `DbContext`.
 
 ## Project Structure
 
@@ -136,7 +132,7 @@ Header: "API Style"
 Options:
 - FastEndpoints (Recommended for new projects)
 - Minimal APIs (Lightweight, built-in)
-- Controllers (Traditional MVC)
+- Controllers (Traditional MVC, see Pattern 10b)
 </question>
 
 <question 3>
@@ -196,55 +192,62 @@ dotnet add tests/IntegrationTests/IntegrationTests.csproj reference src/Infrastr
 
 ### Step 4: Add NuGet Packages
 
+Install only what the user's answers from Step 1 call for. Every command names its project file, so they run from the solution root and don't depend on the current directory.
+
 **ApplicationCore** (domain layer - minimal dependencies):
 ```bash
-cd src/ApplicationCore
-dotnet add package Ardalis.GuardClauses
-dotnet add package Ardalis.Specification
-dotnet add package Ardalis.Result
-dotnet add package MediatR
+dotnet add src/ApplicationCore/ApplicationCore.csproj package Ardalis.GuardClauses
+dotnet add src/ApplicationCore/ApplicationCore.csproj package Ardalis.Specification
+dotnet add src/ApplicationCore/ApplicationCore.csproj package Ardalis.Result
 ```
 
-**Infrastructure** (data access):
+**Domain events (optional):** MediatR is used in Pattern 8 to dispatch domain events. MediatR v13+ is under a commercial licence (free tiers exist, but a licence key is required) — mention this and ask before adding it. If the user declines, skip domain events or use a small hand-written dispatcher.
 ```bash
-cd ../Infrastructure
-dotnet add package Microsoft.EntityFrameworkCore.SqlServer  # or .Npgsql for PostgreSQL
-dotnet add package Microsoft.EntityFrameworkCore.InMemory
-dotnet add package Ardalis.Specification.EntityFrameworkCore
-dotnet add package Microsoft.AspNetCore.Identity.EntityFrameworkCore
+dotnet add src/ApplicationCore/ApplicationCore.csproj package MediatR
+```
+
+**Infrastructure** (data access) — pick the provider matching the database answer:
+```bash
+dotnet add src/Infrastructure/Infrastructure.csproj package Ardalis.Specification.EntityFrameworkCore
+
+# SQL Server:
+dotnet add src/Infrastructure/Infrastructure.csproj package Microsoft.EntityFrameworkCore.SqlServer
+# PostgreSQL:
+dotnet add src/Infrastructure/Infrastructure.csproj package Npgsql.EntityFrameworkCore.PostgreSQL
+# In-Memory (prototyping only):
+dotnet add src/Infrastructure/Infrastructure.csproj package Microsoft.EntityFrameworkCore.InMemory
+
+# Only if "ASP.NET Identity" was chosen:
+dotnet add src/Infrastructure/Infrastructure.csproj package Microsoft.AspNetCore.Identity.EntityFrameworkCore
 ```
 
 **API** (presentation):
 ```bash
-cd ../API
+dotnet add src/API/API.csproj package Microsoft.EntityFrameworkCore.Design   # needed for `dotnet ef` migrations
 
 # If FastEndpoints chosen:
-dotnet add package FastEndpoints
-dotnet add package FastEndpoints.Swagger
+dotnet add src/API/API.csproj package FastEndpoints
+dotnet add src/API/API.csproj package FastEndpoints.Swagger
+# If Minimal APIs or Controllers chosen: no extra package needed
 
-# If Minimal APIs chosen: (no extra package needed)
-
-# Common packages:
-dotnet add package AutoMapper.Extensions.Microsoft.DependencyInjection
-dotnet add package Microsoft.AspNetCore.Authentication.JwtBearer
+# Only if JWT authentication was chosen:
+dotnet add src/API/API.csproj package Microsoft.AspNetCore.Authentication.JwtBearer
 ```
 
-**Tests**:
-```bash
-cd ../../tests/UnitTests
-dotnet add package NSubstitute
-dotnet add package xunit
-dotnet add package xunit.runner.visualstudio
-dotnet add package coverlet.collector
+Map entities to response DTOs by hand (a `ToDto()` extension method, see Pattern 9) rather than adding AutoMapper: it keeps mappings explicit and compile-checked, and AutoMapper v15+ also requires a commercial licence.
 
-cd ../IntegrationTests
-dotnet add package Microsoft.EntityFrameworkCore.InMemory
-dotnet add package xunit
+**Tests** (the `xunit` template already includes xunit, the runner and coverlet):
+```bash
+dotnet add tests/UnitTests/UnitTests.csproj package NSubstitute
+
+# SQLite in-memory behaves like a real relational database (constraints, transactions, SQL translation),
+# unlike the EF Core InMemory provider, which Microsoft advises against for testing.
+dotnet add tests/IntegrationTests/IntegrationTests.csproj package Microsoft.EntityFrameworkCore.Sqlite
 ```
 
 ### Step 5: Generate Base Code Files
 
-Create the following files using the patterns in Section D:
+Create the following files using the patterns in Section C:
 
 **ApplicationCore**:
 - `Entities/BaseEntity.cs`
@@ -285,7 +288,7 @@ Projects:
 - Infrastructure: Data access with EF Core and {database}
 - API: {API style} endpoints
 - UnitTests: Fast, isolated tests with NSubstitute
-- IntegrationTests: Repository tests with in-memory database
+- IntegrationTests: Repository tests against SQLite in-memory
 
 Next steps:
 1. cd src/API && dotnet run
@@ -714,7 +717,7 @@ public class {EntityName}GetByIdEndpoint : Endpoint<GetByIdRequest, GetByIdRespo
         var result = await _service.GetByIdAsync(req.Id);
 
         if (result.IsSuccess)
-            await SendOkAsync(new GetByIdResponse { {EntityName} = result.Value }, ct);
+            await SendOkAsync(new GetByIdResponse { {EntityName} = result.Value.ToDto() }, ct);
         else
             await SendNotFoundAsync(ct);
     }
@@ -727,7 +730,21 @@ public record GetByIdRequest
 
 public record GetByIdResponse
 {
-    public {EntityName} {EntityName} { get; init; }
+    public {EntityName}Dto {EntityName} { get; init; }
+}
+```
+
+Create `src/API/Endpoints/{EntityName}Endpoints/{EntityName}Dto.cs`. Endpoints return DTOs, never domain entities: serializing an entity exposes internal state, couples the public API contract to the domain model, and can trigger lazy-loading or circular-reference errors.
+
+```csharp
+namespace {ProjectName}.API.Endpoints.{EntityName}Endpoints;
+
+public record {EntityName}Dto(int Id, /* one parameter per public property */);
+
+public static class {EntityName}Mappings
+{
+    public static {EntityName}Dto ToDto(this {EntityName} entity) =>
+        new(entity.Id /*, entity.{Property1}, ... */);
 }
 ```
 
@@ -740,7 +757,7 @@ Add to `Program.cs`:
 app.MapGet("/api/{entityName}s/{id}", async (int id, I{EntityName}Service service) =>
 {
     var result = await service.GetByIdAsync(id);
-    return result.IsSuccess ? Results.Ok(result.Value) : Results.NotFound();
+    return result.IsSuccess ? Results.Ok(result.Value.ToDto()) : Results.NotFound();
 });
 
 // POST /api/{entityName}s
@@ -748,7 +765,7 @@ app.MapPost("/api/{entityName}s", async ({EntityName}CreateDto dto, I{EntityName
 {
     var result = await service.CreateAsync(dto.{Property1}, dto.{Property2});
     return result.IsSuccess
-        ? Results.Created($"/api/{entityName}s/{result.Value.Id}", result.Value)
+        ? Results.Created($"/api/{entityName}s/{result.Value.Id}", result.Value.ToDto())
         : Results.BadRequest(result.Errors);
 });
 
@@ -810,23 +827,18 @@ public class {EntityName}ServiceTests
 Create `tests/IntegrationTests/Repositories/{EntityName}RepositoryTests.cs`:
 
 ```csharp
-using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace IntegrationTests.Repositories;
 
-public class {EntityName}RepositoryTests
+// Inherits a fresh SQLite in-memory database per test class instance (see Pattern 14)
+public class {EntityName}RepositoryTests : BaseIntegrationTest
 {
-    private readonly AppDbContext _context;
     private readonly EfRepository<{EntityName}> _repository;
 
     public {EntityName}RepositoryTests()
     {
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseInMemoryDatabase(databaseName: "TestDb")
-            .Options;
-        _context = new AppDbContext(options);
-        _repository = new EfRepository<{EntityName}>(_context);
+        _repository = new EfRepository<{EntityName}>(Context);
     }
 
     [Fact]
@@ -837,7 +849,7 @@ public class {EntityName}RepositoryTests
 
         // Act
         await _repository.AddAsync(entity);
-        await _context.SaveChangesAsync();
+        await Context.SaveChangesAsync();
 
         // Assert
         var retrieved = await _repository.GetByIdAsync(entity.Id);
@@ -1055,7 +1067,7 @@ Select a pattern to view:
 Enter number (or 'q' to quit):
 ```
 
-When user selects a pattern, show the code example from Section D and offer:
+When user selects a pattern, show the code example from Section C and offer:
 ```
 Options:
 (v) View full implementation
@@ -1947,11 +1959,26 @@ public class OrderService : IOrderService
 
 ## Pattern 8: Domain Events with MediatR
 
+MediatR v13+ needs a licence key (see Step 4 of `/clean-arch:new`); confirm the user is fine with that before generating this pattern. The event base class lives in ApplicationCore so the domain doesn't depend on any shared-kernel package.
+
+**Event Base Class:**
+
+**File:** `ApplicationCore/Events/DomainEventBase.cs`
+
+```csharp
+using MediatR;
+
+namespace YourProject.ApplicationCore.Events;
+
+public abstract class DomainEventBase : INotification
+{
+    public DateTimeOffset OccurredOn { get; } = DateTimeOffset.UtcNow;
+}
+```
+
 **Domain Event:**
 
 ```csharp
-using Ardalis.SharedKernel;
-
 namespace YourProject.ApplicationCore.Events;
 
 public class OrderCreatedEvent : DomainEventBase
@@ -1969,6 +1996,7 @@ public class OrderCreatedEvent : DomainEventBase
 
 ```csharp
 using MediatR;
+using Microsoft.Extensions.Logging; // Microsoft.Extensions.Logging.Abstractions package
 
 namespace YourProject.ApplicationCore.Handlers;
 
@@ -2003,11 +2031,11 @@ public class OrderCreatedHandler : INotificationHandler<OrderCreatedEvent>
 **Publishing Events:**
 
 ```csharp
-// In service:
+// In service (inject IMediator):
 var order = new Order(buyerId, address, items);
-await _repository.AddAsync(order);
+await _repository.AddAsync(order); // Ardalis RepositoryBase.AddAsync saves, so Order.Id is set
 
-// Publish event
+// Publish only after the save succeeded, so handlers never react to data that was rolled back
 await _mediator.Publish(new OrderCreatedEvent(order), cancellationToken);
 ```
 
@@ -2036,6 +2064,24 @@ public abstract class BaseResponse : BaseMessage
     }
 
     public BaseResponse() { }
+}
+```
+
+Requests and responses derive from these *classes*, so declare them as `class`, not `record` (C# doesn't allow a record to inherit from a class).
+
+**Response DTO and mapping:**
+
+Endpoints return DTOs, never domain entities. Serializing an entity exposes internal state, ties the public API contract to the domain model, and can trigger lazy-loading or circular-reference errors. A hand-written extension method keeps the mapping explicit and compile-checked.
+
+```csharp
+namespace YourProject.API.Endpoints.ProductEndpoints;
+
+public record ProductDto(int Id, string Name, decimal Price, string Description);
+
+public static class ProductMappings
+{
+    public static ProductDto ToDto(this Product product) =>
+        new(product.Id, product.Name, product.Price, product.Description);
 }
 ```
 
@@ -2077,14 +2123,14 @@ public class ProductGetByIdEndpoint : Endpoint<GetByIdRequest, Results<Ok<GetByI
 
         var response = new GetByIdResponse(request.CorrelationId())
         {
-            Product = result.Value
+            Product = result.Value.ToDto()
         };
 
         return TypedResults.Ok(response);
     }
 }
 
-public record GetByIdRequest
+public class GetByIdRequest : BaseRequest
 {
     public int Id { get; init; }
 }
@@ -2094,7 +2140,7 @@ public class GetByIdResponse : BaseResponse
     public GetByIdResponse(Guid correlationId) : base(correlationId) { }
     public GetByIdResponse() { }
 
-    public Product Product { get; init; }
+    public ProductDto Product { get; init; }
 }
 ```
 
@@ -2133,7 +2179,7 @@ public class ProductCreateEndpoint : Endpoint<CreateRequest, CreateResponse>
 
         var response = new CreateResponse(req.CorrelationId())
         {
-            Product = result.Value
+            Product = result.Value.ToDto()
         };
 
         await SendCreatedAtAsync<ProductGetByIdEndpoint>(
@@ -2143,7 +2189,7 @@ public class ProductCreateEndpoint : Endpoint<CreateRequest, CreateResponse>
     }
 }
 
-public record CreateRequest : BaseRequest
+public class CreateRequest : BaseRequest
 {
     public string Name { get; init; }
     public decimal Price { get; init; }
@@ -2155,7 +2201,7 @@ public class CreateResponse : BaseResponse
     public CreateResponse(Guid correlationId) : base(correlationId) { }
     public CreateResponse() { }
 
-    public Product Product { get; init; }
+    public ProductDto Product { get; init; }
 }
 ```
 
@@ -2183,7 +2229,7 @@ public class ProductListEndpoint : Endpoint<ListRequest, ListResponse>
 
         var response = new ListResponse(req.CorrelationId())
         {
-            Products = result.Value.ToList(),
+            Products = result.Value.Select(p => p.ToDto()).ToList(),
             Page = req.Page,
             PageSize = req.PageSize,
             TotalCount = result.Value.Count() // In real app, get from service
@@ -2193,7 +2239,7 @@ public class ProductListEndpoint : Endpoint<ListRequest, ListResponse>
     }
 }
 
-public record ListRequest : BaseRequest
+public class ListRequest : BaseRequest
 {
     public int Page { get; init; } = 0;
     public int PageSize { get; init; } = 10;
@@ -2204,7 +2250,7 @@ public class ListResponse : BaseResponse
     public ListResponse(Guid correlationId) : base(correlationId) { }
     public ListResponse() { }
 
-    public List<Product> Products { get; init; }
+    public List<ProductDto> Products { get; init; }
     public int Page { get; init; }
     public int PageSize { get; init; }
     public int TotalCount { get; init; }
@@ -2240,7 +2286,7 @@ public class ProductUpdateEndpoint : Endpoint<UpdateRequest, Results<Ok, NotFoun
     }
 }
 
-public record UpdateRequest : BaseRequest
+public class UpdateRequest : BaseRequest
 {
     public int Id { get; init; }
     public string Name { get; init; }
@@ -2278,7 +2324,7 @@ public class ProductDeleteEndpoint : Endpoint<DeleteRequest, Results<NoContent, 
     }
 }
 
-public record DeleteRequest
+public class DeleteRequest
 {
     public int Id { get; init; }
 }
@@ -2319,20 +2365,20 @@ var products = app.MapGroup("/api/products").WithTags("Products");
 products.MapGet("/", async (IProductService service, int page = 0, int pageSize = 10) =>
 {
     var result = await service.ListAsync(page, pageSize);
-    return Results.Ok(result.Value);
+    return Results.Ok(result.Value.Select(p => p.ToDto()));
 });
 
 products.MapGet("/{id}", async (int id, IProductService service) =>
 {
     var result = await service.GetByIdAsync(id);
-    return result.IsSuccess ? Results.Ok(result.Value) : Results.NotFound();
+    return result.IsSuccess ? Results.Ok(result.Value.ToDto()) : Results.NotFound();
 });
 
 products.MapPost("/", async (CreateProductDto dto, IProductService service) =>
 {
     var result = await service.CreateAsync(dto.Name, dto.Price, dto.Description);
     return result.IsSuccess
-        ? Results.Created($"/api/products/{result.Value.Id}", result.Value)
+        ? Results.Created($"/api/products/{result.Value.Id}", result.Value.ToDto())
         : Results.BadRequest(result.Errors);
 })
 .RequireAuthorization(policy => policy.RequireRole("Admin"));
@@ -2357,6 +2403,81 @@ app.Run();
 record CreateProductDto(string Name, decimal Price, string Description);
 record UpdateProductDto(string Name, decimal Price, string Description);
 ```
+
+---
+
+## Pattern 10b: Controllers
+
+For teams that prefer classic MVC controllers. The rules are the same as for endpoints: controllers stay thin, depend only on ApplicationCore interfaces, and return DTOs (reuse `ProductDto` / `ToDto()` from Pattern 9).
+
+**File:** `API/Controllers/ProductsController.cs`
+
+```csharp
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace YourProject.API.Controllers;
+
+[ApiController]
+[Route("api/products")]
+public class ProductsController : ControllerBase
+{
+    private readonly IProductService _service;
+
+    public ProductsController(IProductService service)
+    {
+        _service = service;
+    }
+
+    [HttpGet("{id:int}")]
+    [ProducesResponseType<ProductDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ProductDto>> GetById(int id)
+    {
+        var result = await _service.GetByIdAsync(id);
+        return result.IsSuccess ? Ok(result.Value.ToDto()) : NotFound();
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<IEnumerable<ProductDto>>> List(int page = 0, int pageSize = 10)
+    {
+        var result = await _service.ListAsync(page, pageSize);
+        return Ok(result.Value.Select(p => p.ToDto()));
+    }
+
+    [HttpPost]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<ProductDto>> Create(CreateProductDto dto)
+    {
+        var result = await _service.CreateAsync(dto.Name, dto.Price, dto.Description);
+        if (!result.IsSuccess)
+            return BadRequest(result.Errors);
+
+        return CreatedAtAction(nameof(GetById), new { id = result.Value.Id }, result.Value.ToDto());
+    }
+
+    [HttpPut("{id:int}")]
+    [Authorize]
+    public async Task<IActionResult> Update(int id, UpdateProductDto dto)
+    {
+        var result = await _service.UpdateAsync(id, dto.Name, dto.Price, dto.Description);
+        return result.IsSuccess ? NoContent() : NotFound();
+    }
+
+    [HttpDelete("{id:int}")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> Delete(int id)
+    {
+        var result = await _service.DeleteAsync(id);
+        return result.IsSuccess ? NoContent() : NotFound();
+    }
+}
+
+public record CreateProductDto(string Name, decimal Price, string Description);
+public record UpdateProductDto(string Name, decimal Price, string Description);
+```
+
+**Program.cs:** register with `builder.Services.AddControllers();` and map with `app.MapControllers();` (instead of `AddFastEndpoints()` / `UseFastEndpoints()`).
 
 ---
 
@@ -2445,8 +2566,10 @@ builder.Services.AddApplicationServices();
 builder.Services.AddJwtAuthentication(builder.Configuration);
 
 builder.Services.AddFastEndpoints();
-builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<Program>());
-builder.Services.AddAutoMapper(typeof(Program).Assembly);
+
+// Only if domain events (Pattern 8) are used. Handlers live in ApplicationCore, so scan that assembly.
+// MediatR v13+ also needs cfg.LicenseKey = builder.Configuration["MediatR:LicenseKey"];
+builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<IAggregateRoot>());
 
 var app = builder.Build();
 
@@ -2812,7 +2935,10 @@ public void Product_CanBeCreated_WithBuilder()
 
 **Base Integration Test Class:**
 
+Use SQLite in-memory rather than the EF Core InMemory provider. InMemory isn't relational: it ignores constraints and transactions and doesn't translate queries to SQL, so tests can pass against code that fails on a real database (Microsoft's own testing guidance advises against it). SQLite needs no Docker or server, so these tests stay fast. For full fidelity with production, Testcontainers against the real database engine is the next step up.
+
 ```csharp
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -2820,25 +2946,33 @@ namespace IntegrationTests;
 
 public abstract class BaseIntegrationTest : IDisposable
 {
+    // An in-memory SQLite database lives only while its connection is open,
+    // so the connection is held for the lifetime of the test.
+    private readonly SqliteConnection _connection;
     protected readonly AppDbContext Context;
     protected readonly EfRepository<Product> ProductRepository;
     protected readonly EfRepository<Order> OrderRepository;
 
     protected BaseIntegrationTest()
     {
+        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection.Open();
+
         var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseInMemoryDatabase(databaseName: Guid.NewGuid().ToString()) // Unique per test
+            .UseSqlite(_connection)
             .Options;
 
         Context = new AppDbContext(options);
+        Context.Database.EnsureCreated(); // Builds the schema from the model (fresh per test)
+
         ProductRepository = new EfRepository<Product>(Context);
         OrderRepository = new EfRepository<Order>(Context);
     }
 
     public void Dispose()
     {
-        Context.Database.EnsureDeleted();
         Context.Dispose();
+        _connection.Dispose();
     }
 }
 ```
@@ -3460,22 +3594,22 @@ ApplicationCore:
 - Ardalis.GuardClauses
 - Ardalis.Specification
 - Ardalis.Result
-- MediatR
+- MediatR (optional, for domain events; commercial licence from v13)
 
 Infrastructure:
-- Microsoft.EntityFrameworkCore.SqlServer
+- Microsoft.EntityFrameworkCore.SqlServer (or Npgsql.EntityFrameworkCore.PostgreSQL)
 - Ardalis.Specification.EntityFrameworkCore
-- Microsoft.AspNetCore.Identity.EntityFrameworkCore
+- Microsoft.AspNetCore.Identity.EntityFrameworkCore (only with ASP.NET Identity)
 
 API:
-- FastEndpoints (or built-in Minimal APIs)
-- AutoMapper.Extensions.Microsoft.DependencyInjection
-- Microsoft.AspNetCore.Authentication.JwtBearer
+- FastEndpoints (or built-in Minimal APIs / Controllers)
+- Microsoft.EntityFrameworkCore.Design (for migrations)
+- Microsoft.AspNetCore.Authentication.JwtBearer (only with JWT auth)
 
 Tests:
 - xunit
 - NSubstitute
-- Microsoft.EntityFrameworkCore.InMemory
+- Microsoft.EntityFrameworkCore.Sqlite (in-memory relational database for integration tests)
 ```
 
 ## Pattern Quick Links
@@ -3489,6 +3623,7 @@ Tests:
 7. **Domain Events** → Section C, Pattern 8
 8. **FastEndpoints** → Section C, Pattern 9
 9. **Minimal APIs** → Section C, Pattern 10
+9b. **Controllers** → Section C, Pattern 10b
 10. **DI Registration** → Section C, Pattern 11
 11. **Unit Testing** → Section C, Pattern 12
 12. **Test Builders** → Section C, Pattern 13
