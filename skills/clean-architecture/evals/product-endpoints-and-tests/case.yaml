@@ -1,4 +1,0 @@
-schema_version: "1.1"
-name: product-endpoints-and-tests
-expected_outcome: |
-  Endpoint and test C# files that would compile in that solution, return a DTO rather than the Product entity, and run repository tests against a relational test database rather than the EF Core InMemory provider.

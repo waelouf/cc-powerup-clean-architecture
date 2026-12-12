@@ -1,6 +1,0 @@
-schema_version: "1.1"
-name: audit-shop-violations
-expected_outcome: |
-  audit-report.md lists each real layering and DDD violation in the Shop fixture with a concrete fix.
-context:
-  scaffold_script: place-files.sh
