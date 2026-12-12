@@ -25,11 +25,11 @@ Follow the workflow defined in the `clean-architecture` skill, Section B, Comman
    - Generate .sln file and .csproj files
    - Configure project references (Infrastructure → ApplicationCore, API → both)
 
-3. **Add NuGet Packages**:
-   - ApplicationCore: Ardalis.GuardClauses, Ardalis.Specification, Ardalis.Result, MediatR
-   - Infrastructure: EF Core packages, Ardalis.Specification.EntityFrameworkCore, Identity
-   - API: FastEndpoints or Minimal API packages, AutoMapper, JWT Bearer
-   - Tests: xUnit, NSubstitute, EF Core InMemory
+3. **Add NuGet Packages** (only those the user's answers call for; see the skill's Step 4):
+   - ApplicationCore: Ardalis.GuardClauses, Ardalis.Specification, Ardalis.Result; MediatR only if the user wants domain events (commercial licence from v13, so ask first)
+   - Infrastructure: Ardalis.Specification.EntityFrameworkCore, the EF Core provider for the chosen database, Identity only if ASP.NET Identity was chosen
+   - API: Microsoft.EntityFrameworkCore.Design, FastEndpoints if chosen, JWT Bearer only if JWT was chosen (map DTOs by hand, no AutoMapper)
+   - Tests: NSubstitute, Microsoft.EntityFrameworkCore.Sqlite (SQLite in-memory for integration tests)
 
 4. **Generate Base Code Files**:
    - ApplicationCore: BaseEntity, IAggregateRoot, IRepository, IReadRepository

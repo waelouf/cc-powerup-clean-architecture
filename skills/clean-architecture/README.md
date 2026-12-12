@@ -453,23 +453,23 @@ YourProject/
 - Ardalis.GuardClauses
 - Ardalis.Specification
 - Ardalis.Result
-- MediatR
+- MediatR (optional, for domain events; commercial licence from v13)
 
 **Infrastructure:**
 - Microsoft.EntityFrameworkCore.SqlServer (or .Npgsql)
 - Ardalis.Specification.EntityFrameworkCore
-- Microsoft.AspNetCore.Identity.EntityFrameworkCore
+- Microsoft.AspNetCore.Identity.EntityFrameworkCore (only with ASP.NET Identity)
 
 **API:**
 - FastEndpoints (optional)
 - FastEndpoints.Swagger (optional)
-- AutoMapper.Extensions.Microsoft.DependencyInjection
-- Microsoft.AspNetCore.Authentication.JwtBearer
+- Microsoft.EntityFrameworkCore.Design
+- Microsoft.AspNetCore.Authentication.JwtBearer (only with JWT auth)
 
 **Tests:**
 - xunit
 - NSubstitute
-- Microsoft.EntityFrameworkCore.InMemory
+- Microsoft.EntityFrameworkCore.Sqlite
 
 ## 🤔 FAQ
 

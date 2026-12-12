@@ -37,3 +37,7 @@ Thumbs.db
 tmpclaude-*
 CLAUDE.md
 STATUS.md
+
+# skill-creator eval workspaces
+skills/*-workspace/
+skills/*/evals/
